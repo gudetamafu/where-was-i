@@ -1,0 +1,35 @@
+{
+	"name": "where-was-i",
+	"version": "1.0.2",
+	"description": "Obsidian plugin: see where you left off and your next step when you open your vault.",
+	"main": "main.js",
+	"type": "module",
+	"scripts": {
+		"dev": "node esbuild.config.mjs",
+		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+		"lint": "eslint .",
+		"test": "vitest run",
+		"typecheck:tests": "tsc -p tests --noEmit",
+		"check": "npm run build && npm run typecheck:tests && npm run lint && npm test",
+		"version": "node version-bump.mjs && git add manifest.json versions.json"
+	},
+	"keywords": [
+		"obsidian",
+		"obsidian-plugin"
+	],
+	"license": "MIT",
+	"devDependencies": {
+		"@eslint/js": "^9.39.4",
+		"@types/node": "^22.15.17",
+		"esbuild": "^0.28.2",
+		"eslint": "^9.39.4",
+		"eslint-plugin-obsidianmd": "^0.6.0",
+		"globals": "^17.6.0",
+		"jiti": "^2.6.1",
+		"jsdom": "^31.0.1",
+		"obsidian": "^1.16.0",
+		"typescript": "^5.8.3",
+		"typescript-eslint": "^8.59.1",
+		"vitest": "^5.1.2"
+	}
+}

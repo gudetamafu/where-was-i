@@ -1,0 +1,11 @@
+{
+	"id": "where-was-i",
+	"name": "Where Was I",
+	"version": "1.0.2",
+	"minAppVersion": "1.13.0",
+	"description": "Show where you left off and your next step when you open the vault, and get back in with one click.",
+	"author": "Captain H. Barter",
+	"authorUrl": "https://www.darklorebbs.com",
+	"isDesktopOnly": false,
+	"fundingUrl": "https://ko-fi.com/darklorebbs"
+}
