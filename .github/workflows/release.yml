@@ -32,6 +32,8 @@ jobs:
                   [ -f styles.css ] && echo "exists=true" >> "$GITHUB_OUTPUT" || echo "exists=false" >> "$GITHUB_OUTPUT"
 
             - name: Attest build provenance
+              # GitHub offers attestations for public repositories on personal plans; skipped while private.
+              if: ${{ !github.event.repository.private }}
               uses: actions/attest@v4
               with:
                   subject-path: |
@@ -43,8 +45,11 @@ jobs:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               run: |
                   tag="${GITHUB_REF#refs/tags/}"
+                  files="main.js manifest.json ${{ steps.styles.outputs.exists == 'true' && 'styles.css' || '' }}"
 
-                  gh release create "$tag" \
-                    --title="$tag" \
-                    --draft \
-                    main.js manifest.json ${{ steps.styles.outputs.exists == 'true' && 'styles.css' || '' }}
+                  if gh release view "$tag" > /dev/null 2>&1; then
+                    # The release was made on GitHub's release page with this tag: attach the built files to it.
+                    gh release upload "$tag" $files --clobber
+                  else
+                    gh release create "$tag" --title="$tag" --draft $files
+                  fi
