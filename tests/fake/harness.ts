@@ -80,6 +80,15 @@ export class Harness {
 		return Harness.start(this.app.vault.snapshot(), { ...options, data: this.data(), tabs, panel });
 	}
 
+	/** The plugin is turned off and on again while Obsidian keeps running, as an update does. */
+	async reload(): Promise<void> {
+		this.plugin.unload();
+		await settle();
+		this.plugin = new WhereWasIPlugin(this.app as never, manifest);
+		await this.plugin.onload();
+		await settle();
+	}
+
 	/** The user opens a note, as a click in the file list does: in the current tab, or a new one. */
 	async open(path: string, newTab = false): Promise<MarkdownView> {
 		const leaf = this.app.workspace.getLeaf(newTab);

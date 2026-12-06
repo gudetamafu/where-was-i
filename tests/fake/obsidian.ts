@@ -115,6 +115,14 @@ export class Keymap {
 	}
 }
 
+/** Where the plugin runs. Tests can switch it to mobile. */
+export const Platform = {
+	isDesktop: true,
+	isDesktopApp: true,
+	isMobile: false,
+	isMobileApp: false,
+};
+
 export function normalizePath(path: string): string {
 	const clean = path
 		.replace(/[\u00A0\u202F]/g, ' ')
@@ -457,8 +465,10 @@ export class Editor {
 export class MarkdownView extends ItemView {
 	file: TFile;
 	editor: Editor;
-	mode: 'source' | 'preview' = 'source';
+	mode: 'source' | 'preview';
 	scroll = 0;
+	/** The line last set through the leaf's ephemeral state. */
+	ephemeralLine: number | null = null;
 	currentMode = {
 		applyScroll: (scroll: number) => {
 			this.scroll = scroll;
@@ -471,9 +481,20 @@ export class MarkdownView extends ItemView {
 		super(leaf);
 		this.file = file;
 		this.editor = new Editor(leaf.app.vault.textOf(file));
+		this.mode = leaf.app.workspace.newNoteMode;
 	}
 	getViewType(): string {
 		return 'markdown';
+	}
+	/**
+	 * Obsidian scrolls a note to `line` given in its ephemeral state, in reading view too, once
+	 * the note has rendered. Seen in Obsidian 1.15.1: `currentMode.applyScroll` straight after
+	 * opening a note in reading view was lost, while this landed on the line.
+	 */
+	setEphemeralState(state: { line?: number }): void {
+		if (typeof state.line !== 'number') return;
+		this.ephemeralLine = state.line;
+		this.scroll = state.line;
 	}
 	getDisplayText(): string {
 		return this.file.basename;
@@ -536,6 +557,10 @@ export class WorkspaceLeaf extends Events {
 		return { type: this.view.getViewType(), state: this.view.getState() };
 	}
 
+	setEphemeralState(state: { line?: number }): void {
+		if (this.view instanceof MarkdownView) this.view.setEphemeralState(state);
+	}
+
 	async openFile(file: TFile, openState?: { active?: boolean }): Promise<void> {
 		await this.replaceView(new MarkdownView(this, file));
 		const { workspace } = this.app;
@@ -579,6 +604,8 @@ export class Workspace extends Events {
 	leftSplit = new WorkspaceSplit();
 	rightSplit = new WorkspaceSplit();
 	layoutReady = false;
+	/** Obsidian's "Default view for new tabs": editing or reading. */
+	newNoteMode: 'source' | 'preview' = 'source';
 	leaves: WorkspaceLeaf[] = [];
 	activeLeaf: WorkspaceLeaf | null = null;
 	containerEl: HTMLElement;
@@ -774,6 +801,9 @@ export class Plugin extends Component {
 
 	addSettingTab(tab: PluginSettingTab): void {
 		this.app.registered.settingTabs.push(tab);
+		this.register(() => {
+			this.app.registered.settingTabs = this.app.registered.settingTabs.filter((item) => item !== tab);
+		});
 	}
 
 	registerCliHandler(

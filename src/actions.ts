@@ -74,26 +74,36 @@ export class Actions {
 		return message;
 	}
 
-	/** Asks for a thought to park, remembering the note and line you're on right now. */
-	promptPark(): void {
-		const context = this.parkContext();
+	/**
+	 * Asks for a thought to park, remembering the note and line you're on right now.
+	 * If it can't be added to the parked list, the box comes back with the text in it.
+	 */
+	promptPark(context: ParkContext | null = this.parkContext(), value = ''): void {
 		new LineModal(this.app, {
 			title: 'Park a thought',
+			value,
 			placeholder: 'It will wait in the parked list',
 			onSubmit: (text) => {
-				this.park(text, context).catch(logError);
+				this.park(text, context).catch((error: unknown) => {
+					logError(error);
+					new Notice("Couldn't add that to the parked list. Here it is again, so it isn't lost.");
+					this.promptPark(context, text);
+				});
 			},
 		}).open();
 	}
 
-	/** Adds a thought to the parked list, with a link back to the section you were in. Returns false for empty text. */
+	/**
+	 * Adds a thought to the parked list, with a link back to the section you were in. Returns false for empty text.
+	 * Fails only if the line wasn't added: a failed count refresh afterwards is logged, not thrown.
+	 */
 	async park(text: string, context: ParkContext | null): Promise<boolean> {
 		const clean = cleanLine(text);
 		if (!clean) return false;
 		const target = this.store.parkedPath();
 		const link = context ? this.store.files.link(context.path, target, this.sectionAt(context)) : undefined;
 		await this.store.files.appendParkedLine(target, parkedLine(Date.now(), clean, link));
-		await this.store.refreshParked();
+		await this.store.refreshParked().catch(logError);
 		new Notice('Parked');
 		return true;
 	}
@@ -120,17 +130,20 @@ export class Actions {
 		return renderStatus(projects, Date.now(), this.store.parkedOpen);
 	}
 
-	/** `obsidian where-was-i:next text=<text> [project=<name>]` */
+	/**
+	 * `obsidian where-was-i:next text=<text> [project=<name>]`. `text=` with nothing after it clears the step.
+	 * A bare `text` flag reaches the plugin as the word `true`, so it, like a missing text, changes nothing.
+	 */
 	async cliNext(params: CliData): Promise<string> {
-		const project = params.project ? this.findProject(params.project) : this.store.projects(1)[0];
-		if (!project) {
-			return params.project
-				? `No recent project called ${params.project}.`
-				: 'No recent project yet. Open a note in Obsidian first.';
+		const text = params.text;
+		if (text === undefined || text === 'true') {
+			return 'Give the next step as text="...". To clear it, give text= with nothing after it.';
 		}
-		const text = params.text === undefined || params.text === 'true' ? '' : params.text;
-		const message = await this.setNextStep(project, text);
-		return `${message} for ${project.name}.`;
+		const found = params.project === undefined ? this.store.projects(1)[0] : this.findProject(params.project);
+		if (typeof found === 'string') return found;
+		if (!found) return 'No recent project yet. Open a note in Obsidian first.';
+		const message = await this.setNextStep(found, text);
+		return `${message} for ${found.name}.`;
 	}
 
 	/** `obsidian where-was-i:park text=<text>` */
@@ -147,13 +160,20 @@ export class Actions {
 		return this.store.projects(1)[0] ?? null;
 	}
 
-	private findProject(name: string): ProjectSummary | undefined {
+	/** A recent project by folder, or by a name only one recent project has. Otherwise, a message saying why not. */
+	private findProject(name: string): ProjectSummary | string {
 		const wanted = name.trim().toLowerCase();
 		const all = this.store.projects(MAX_PROJECTS);
-		return (
-			all.find((project) => project.key.toLowerCase() === wanted) ??
-			all.find((project) => project.name.toLowerCase() === wanted)
-		);
+		const byFolder = all.find((project) => project.key.toLowerCase() === wanted);
+		if (byFolder) return byFolder;
+		const byName = all.filter((project) => project.name.toLowerCase() === wanted);
+		const [only, second] = byName;
+		if (only && !second) return only;
+		if (only) {
+			const folders = byName.map((project) => project.key).join(', ');
+			return `More than one recent project is called ${name}: ${folders}. Give the folder instead, such as project="${only.key}". Nothing was changed.`;
+		}
+		return `No recent project called ${name}. Nothing was changed.`;
 	}
 
 	private parkContext(): ParkContext | null {

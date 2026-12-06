@@ -26,10 +26,13 @@ export class Tracker {
 		private readonly store: Store,
 	) {}
 
-	/** Starts listening. Called once the workspace is ready, so restoring the last session doesn't count as a visit. */
-	start(plugin: Plugin): void {
+	/**
+	 * Starts listening. Called once the workspace is ready. When Obsidian is starting up,
+	 * the note it restores from the last session doesn't count as a visit.
+	 */
+	start(plugin: Plugin, startingUp: boolean): void {
 		const { workspace, vault } = this.app;
-		this.restored = workspace.getActiveFile()?.path ?? null;
+		this.restored = startingUp ? (workspace.getActiveFile()?.path ?? null) : null;
 		this.startedAt = Date.now();
 		plugin.registerEvent(workspace.on('file-open', (file) => this.opened(file)));
 		plugin.registerEvent(workspace.on('editor-change', (editor, info) => this.edited(editor, info)));
@@ -62,8 +65,8 @@ export class Tracker {
 		this.store.update(recordVisit(this.store.state, file.path, now, rules, line)).catch(logError);
 	}
 
-	/** Notes the cursor line of the open note. Memory only until the next save. */
-	private noteLine(): void {
+	/** Notes the cursor line of the open note. Memory only until the next save. Also run before quitting. */
+	noteLine(): void {
 		if (!this.store.settings.returnToLine) return;
 		const view = this.app.workspace.getActiveViewOfType(MarkdownView);
 		const file = view?.file;
@@ -72,6 +75,7 @@ export class Tracker {
 	}
 
 	private renamed(file: TAbstractFile, oldPath: string): void {
+		this.store.followRename(oldPath, file.path);
 		this.store.update(renamePath(this.store.state, oldPath, file.path)).catch(logError);
 		if (this.holdsParked(oldPath) || this.holdsParked(file.path)) this.store.refreshParked().catch(logError);
 	}

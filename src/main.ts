@@ -13,7 +13,10 @@ import { VaultFiles } from './vault-files';
 export default class WhereWasIPlugin extends Plugin {
 	store!: Store;
 	actions!: Actions;
+	private tracker: Tracker | null = null;
 	private opening: Promise<void> | null = null;
+	/** Set when the plugin is turned off, so startup work still waiting stops there. */
+	private unloaded = false;
 
 	async onload(): Promise<void> {
 		// True only when Obsidian is starting up, not when the plugin is turned on or updated mid-session.
@@ -31,9 +34,9 @@ export default class WhereWasIPlugin extends Plugin {
 		this.addSettingTab(new WhereWasISettingTab(this.app, this));
 		registerCli(this, this.actions);
 
-		this.registerEvent(this.app.workspace.on('quit', (tasks) => tasks.add(() => this.store.flush())));
+		this.registerEvent(this.app.workspace.on('quit', (tasks) => tasks.add(() => this.saveBeforeLeaving())));
 		this.registerDomEvent(activeDocument, 'visibilitychange', () => {
-			if (activeDocument.visibilityState === 'hidden') this.store.flush().catch(logError);
+			if (activeDocument.visibilityState === 'hidden') this.saveBeforeLeaving().catch(logError);
 		});
 		this.registerInterval(window.setInterval(() => this.refreshPanelTimes(), PANEL_TICK_MS));
 
@@ -48,6 +51,7 @@ export default class WhereWasIPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		this.unloaded = true;
 		this.store.flush().catch(logError);
 	}
 
@@ -63,20 +67,38 @@ export default class WhereWasIPlugin extends Plugin {
 	async applyFolderChange(): Promise<void> {
 		const change = await this.store.applyFolderChange();
 		if (!change) return;
-		if (change.kept.length > 0) {
-			new Notice(`${change.kept.join(' and ')} stayed in ${change.from}: ${change.to} already has files with those names.`);
+		const { from, to } = change;
+		if (change.blocked.length > 0) {
+			new Notice(`${to} already has ${change.blocked.join(' and ')}, so the plugin's notes stay in ${from}.`);
+		} else if (!change.applied) {
+			new Notice(`Couldn't move the plugin's notes to ${to}, so they stay in ${from}.`);
+		} else if (change.failed.length > 0) {
+			new Notice(`Moved ${change.moved.join(' and ')} to ${to}. ${change.failed.join(' and ')} couldn't move; a new one is written there.`);
 		} else if (change.moved.length > 0) {
-			new Notice(`Moved ${change.moved.join(' and ')} to ${change.to}.`);
+			new Notice(`Moved ${change.moved.join(' and ')} to ${to}.`);
 		}
 	}
 
+	/** Before Obsidian quits or goes to the background: note the cursor line, then wait for every save. */
+	private async saveBeforeLeaving(): Promise<void> {
+		this.tracker?.noteLine();
+		await this.store.flush();
+	}
+
 	private async whenReady(startingUp: boolean): Promise<void> {
-		const { vault } = this.app;
+		const { vault, metadataCache } = this.app;
+		await this.store.restoreFromMirror((link, source) => metadataCache.getFirstLinkpathDest(link, source)?.path ?? null);
+		if (this.unloaded) return;
 		await this.store.update(removeMissing(this.store.state, (path) => vault.getFileByPath(path) !== null));
-		new Tracker(this.app, this.store).start(this);
+		if (this.unloaded) return;
+		this.tracker = new Tracker(this.app, this.store);
+		this.tracker.start(this, startingUp);
 		await this.applyFolderChange();
+		if (this.unloaded) return;
 		await this.store.refreshParked();
+		if (this.unloaded) return;
 		await this.store.writeMirror();
+		if (this.unloaded) return;
 		if (startingUp && this.store.settings.openOnStartup) await this.openPanel();
 	}
 

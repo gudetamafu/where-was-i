@@ -1,6 +1,6 @@
 {
 	"name": "where-was-i",
-	"version": "1.0.2",
+	"version": "1.0.3",
 	"description": "Obsidian plugin: see where you left off and your next step when you open your vault.",
 	"main": "main.js",
 	"type": "module",

@@ -63,6 +63,7 @@ export function folderProblem(value: string, configDir: string): string | undefi
 		return 'Obsidian hides folders that start with a dot. Pick another name.';
 	}
 	if (folder === configDir || folder.startsWith(`${configDir}/`)) return 'Pick a folder outside the settings folder.';
+	if (/[*"<>:|?]/.test(folder)) return 'Folder names can\'t contain * " < > : | or ?, since Windows can\'t store them.';
 	return undefined;
 }
 

@@ -1,4 +1,4 @@
-import type { Plugin } from 'obsidian';
+import { Platform, type Plugin } from 'obsidian';
 import type { Actions } from './actions';
 import { logError } from './constants';
 
@@ -10,8 +10,10 @@ import { logError } from './constants';
  *     obsidian where-was-i:park text="..."
  *
  * So a terminal, a script or an AI coding agent can read where you were and leave you a next step.
+ * The command line only exists in the desktop app, so nothing is registered on mobile.
  */
 export function registerCli(plugin: Plugin, actions: Actions): void {
+	if (!Platform.isDesktopApp) return;
 	try {
 		plugin.registerCliHandler(
 			'where-was-i',
@@ -23,7 +25,7 @@ export function registerCli(plugin: Plugin, actions: Actions): void {
 			'where-was-i:next',
 			'Set the next step for a project',
 			{
-				text: { value: '<text>', description: 'The next step. Empty clears it.', required: true },
+				text: { value: '<text>', description: 'The next step. text= with nothing after it clears it.', required: true },
 				project: { value: '<name>', description: 'Project name or folder. Default: the most recent project' },
 			},
 			(params) => actions.cliNext(params),

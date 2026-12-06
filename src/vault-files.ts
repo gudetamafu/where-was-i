@@ -1,10 +1,18 @@
 import { normalizePath, type App } from 'obsidian';
+import { logError } from './constants';
 import { appendParked, newParkedFile } from './core/parked';
 
 export interface MoveResult {
+	/** Names moved to the new folder. */
 	moved: string[];
-	kept: string[];
+	/** Names the new folder already has. When any is, nothing moves. */
+	blocked: string[];
+	/** Names that failed to move. The move stops at the first. */
+	failed: string[];
 }
+
+/** What a write did: made the file, replaced it, found it already right, or left someone else's note alone. */
+export type WriteOutcome = 'created' | 'written' | 'same' | 'foreign' | 'moved';
 
 /**
  * Every read and write of the plugin's own files goes through here, one at a time,
@@ -24,19 +32,32 @@ export class VaultFiles {
 		return file ? this.app.vault.read(file) : null;
 	}
 
-	/** Writes the file only when its contents would change, creating it and its folder if missing. */
-	writeIfChanged(path: string, content: string): Promise<boolean> {
-		return this.run(async () => {
+	/**
+	 * Writes the file only when its contents would change, creating it and its folder if missing.
+	 * An existing file is replaced only if `isOwn` accepts what it holds, checked again inside
+	 * the atomic `Vault.process` step, and only while it is still at `path`.
+	 */
+	writeOwned(path: string, content: string, isOwn: (text: string) => boolean): Promise<WriteOutcome> {
+		return this.run(async (): Promise<WriteOutcome> => {
 			const target = normalizePath(path);
 			const file = this.app.vault.getFileByPath(target);
 			if (!file) {
 				await this.ensureFolder(parentOf(target));
 				await this.app.vault.create(target, content);
-				return true;
+				return 'created';
 			}
-			if ((await this.app.vault.read(file)) === content) return false;
-			await this.app.vault.process(file, () => content);
-			return true;
+			const current = await this.app.vault.read(file);
+			if (current === content) return 'same';
+			if (!isOwn(current)) return 'foreign';
+			let outcome: WriteOutcome = 'same';
+			await this.app.vault.process(file, (data) => {
+				if (file.path !== target) outcome = 'moved';
+				else if (data === content) outcome = 'same';
+				else if (!isOwn(data)) outcome = 'foreign';
+				else outcome = 'written';
+				return outcome === 'written' ? content : data;
+			});
+			return outcome;
 		});
 	}
 
@@ -55,26 +76,37 @@ export class VaultFiles {
 	}
 
 	/**
-	 * Moves the named files from one folder to another inside Obsidian, so links to them follow.
-	 * A file stays where it is if the new folder already has one with that name.
+	 * Moves the named files from one folder to another inside Obsidian, so links to them follow,
+	 * in the order given. All or nothing up front: if the new folder already has any of the names,
+	 * nothing moves. A failed move stops there, leaving the rest where they were.
 	 */
 	moveFiles(fromFolder: string, toFolder: string, names: string[]): Promise<MoveResult> {
 		return this.run(async () => {
-			const result: MoveResult = { moved: [], kept: [] };
+			const result: MoveResult = { moved: [], blocked: [], failed: [] };
+			for (const name of names) {
+				if (this.app.vault.getAbstractFileByPath(normalizePath(`${toFolder}/${name}`))) result.blocked.push(name);
+			}
+			if (result.blocked.length > 0) return result;
 			for (const name of names) {
 				const file = this.app.vault.getFileByPath(normalizePath(`${fromFolder}/${name}`));
 				if (!file) continue;
-				const target = normalizePath(`${toFolder}/${name}`);
-				if (this.app.vault.getAbstractFileByPath(target)) {
-					result.kept.push(name);
-					continue;
+				try {
+					await this.ensureFolder(normalizePath(toFolder));
+					await this.app.fileManager.renameFile(file, normalizePath(`${toFolder}/${name}`));
+					result.moved.push(name);
+				} catch (error) {
+					logError(error);
+					result.failed.push(name);
+					break;
 				}
-				await this.ensureFolder(normalizePath(toFolder));
-				await this.app.fileManager.renameFile(file, target);
-				result.moved.push(name);
 			}
 			return result;
 		});
+	}
+
+	/** Waits for every read and write already queued. */
+	settled(): Promise<void> {
+		return this.queue.then(() => undefined);
 	}
 
 	/** A link to a note in the user's own link style, or its plain path if the note is gone. */

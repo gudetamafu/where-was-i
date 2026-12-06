@@ -30,6 +30,7 @@ export async function openNote(app: App, path: string, options: OpenOptions = {}
 		if (open) {
 			await workspace.revealLeaf(open);
 			workspace.setActiveLeaf(open, { focus: true });
+			if (options.line !== undefined) returnToLine(open, options.line);
 			panel?.detach();
 			return true;
 		}
@@ -51,14 +52,18 @@ function findOpenTab(app: App, path: string, skip: WorkspaceLeaf | null): Worksp
 	return found;
 }
 
-/** Puts the cursor at the end of the given line and scrolls it to the middle, or scrolls there in reading view. */
+/**
+ * Puts the cursor at the end of the given line and scrolls it to the middle, or scrolls there in reading view.
+ * Reading view goes through the leaf's ephemeral state: Obsidian applies it once the note has rendered,
+ * where a direct `applyScroll` straight after opening is lost (checked in Obsidian 1.15.1).
+ */
 function returnToLine(leaf: WorkspaceLeaf, line: number): void {
 	const view = leaf.view;
 	if (!(view instanceof MarkdownView)) return;
 	const { editor } = view;
 	const target = Math.min(Math.max(line, 0), Math.max(editor.lineCount() - 1, 0));
 	if (view.getMode() === 'preview') {
-		view.currentMode.applyScroll(target);
+		leaf.setEphemeralState({ line: target });
 		return;
 	}
 	const ch = editor.getLine(target).length;

@@ -42,19 +42,18 @@ export function emptyState(): State {
 	return { visits: [], nextSteps: [] };
 }
 
-/** Builds state from saved data, dropping anything malformed. */
+/** Builds state from saved data, dropping anything malformed. A note listed twice keeps its newest visit. */
 export function sanitizeState(raw: unknown): State {
 	if (!isRecord(raw)) return emptyState();
-	const visits: Visit[] = [];
-	const seen = new Set<string>();
+	const candidates: Visit[] = [];
 	for (const item of Array.isArray(raw.visits) ? raw.visits : []) {
-		if (!isRecord(item) || typeof item.path !== 'string' || !isTime(item.at) || seen.has(item.path)) continue;
-		seen.add(item.path);
+		if (!isRecord(item) || typeof item.path !== 'string' || !isTime(item.at)) continue;
 		const visit: Visit = { path: item.path, at: item.at };
 		if (typeof item.line === 'number' && Number.isInteger(item.line) && item.line >= 0) visit.line = item.line;
-		visits.push(visit);
+		candidates.push(visit);
 	}
-	visits.sort((a, b) => b.at - a.at);
+	candidates.sort((a, b) => b.at - a.at);
+	const visits = uniqueBy(candidates, (visit) => visit.path);
 
 	const nextSteps: NextStep[] = [];
 	const projects = new Set<string>();
@@ -66,6 +65,27 @@ export function sanitizeState(raw: unknown): State {
 		nextSteps.push({ project: item.project, text, at: item.at });
 	}
 	return { visits, nextSteps };
+}
+
+/** One project as `Where I was.md` lists it, with its last note resolved to a path. */
+export interface MirrorProject {
+	path: string;
+	at: number;
+	next: string | null;
+}
+
+/**
+ * Rebuilds state from what `Where I was.md` says, for a start with no saved data, such as
+ * after a reinstall: each project's last note, when, and its next step.
+ */
+export function stateFromMirror(projects: MirrorProject[], rules: Rules): State {
+	let state = emptyState();
+	const oldestFirst = projects.filter((project) => isTracked(project.path, rules)).sort((a, b) => a.at - b.at);
+	for (const project of oldestFirst) {
+		state = recordVisit(state, project.path, project.at, rules);
+		if (project.next) state = setNextStep(state, projectOf(project.path, rules).key, project.next, project.at);
+	}
+	return state;
 }
 
 /** Records that a note was opened or edited now. Keeps the known line unless a new one is given. */
@@ -200,6 +220,9 @@ function uniqueBy<T>(items: T[], key: (item: T) => string): T[] {
 	});
 }
 
+/** The latest time a JavaScript Date can hold. Anything later can't be shown as a date. */
+const LATEST_TIME = 8.64e15;
+
 function isTime(value: unknown): value is number {
-	return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+	return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= LATEST_TIME;
 }

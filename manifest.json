@@ -1,7 +1,7 @@
 {
 	"id": "where-was-i",
 	"name": "Where Was I",
-	"version": "1.0.2",
+	"version": "1.0.3",
 	"minAppVersion": "1.13.0",
 	"description": "Show where you left off and your next step when you open the vault, and get back in with one click.",
 	"author": "Captain H. Barter",

@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { appendParked, countOpenParked, newParkedFile, parkedLine } from '../src/core/parked';
 import { isTracked, noteTitle, parseFolderList, projectOf, rulesFrom, type Rules } from '../src/core/projects';
-import { MIRROR_FIRST_LINE, PARKED_FIRST_LINE, renderMirror, renderStatus, renderStatusJson } from '../src/core/render';
+import {
+	MIRROR_FIRST_LINE,
+	PARKED_FIRST_LINE,
+	isPluginMirror,
+	linkTarget,
+	parseMirror,
+	renderMirror,
+	renderStatus,
+	renderStatusJson,
+} from '../src/core/render';
 import { DEFAULT_SETTINGS, cleanFolder, folderProblem, sanitizeSettings } from '../src/core/settings';
 import {
 	MAX_PROJECTS,
@@ -16,9 +25,10 @@ import {
 	sanitizeState,
 	setLine,
 	setNextStep,
+	stateFromMirror,
 	type State,
 } from '../src/core/state';
-import { ago, stamp } from '../src/core/time';
+import { ago, parseStamp, stamp } from '../src/core/time';
 
 const T0 = Date.UTC(2026, 10, 26, 14, 5); // 2026-11-26 14:05 UTC
 const MIN = 60_000;
@@ -265,5 +275,73 @@ describe('parked list', () => {
 			'plain [ ] text',
 		].join('\n');
 		expect(countOpenParked(text)).toBe(4);
+	});
+});
+
+describe('1.0.3 fixes', () => {
+	it('drops a time no date can show, so status and the mirror never break', () => {
+		const state = sanitizeState({ visits: [{ path: 'A/a.md', at: 1e20 }, { path: 'B/b.md', at: T0 }], nextSteps: [] });
+		expect(state.visits.map((v) => v.path)).toEqual(['B/b.md']);
+		expect(() => renderStatusJson(recentProjects(state, rules, 5), 0)).not.toThrow();
+	});
+
+	it('keeps the newest visit when saved data lists a note twice', () => {
+		const state = sanitizeState({
+			visits: [
+				{ path: 'A/a.md', at: T0, line: 1 },
+				{ path: 'A/a.md', at: T0 + MIN, line: 9 },
+			],
+			nextSteps: [],
+		});
+		expect(state.visits).toEqual([{ path: 'A/a.md', at: T0 + MIN, line: 9 }]);
+	});
+
+	it("refuses folder names Windows can't store", () => {
+		for (const name of ['A:B', 'What?', 'a*b', 'x<y', 'x>y', 'a|b', 'say "hi"']) {
+			expect(folderProblem(name, '.obsidian')).toMatch(/can't contain/);
+		}
+		expect(folderProblem('Meta/Where Was I', '.obsidian')).toBeUndefined();
+	});
+
+	it('reads its own mirror back: link, time and next step', () => {
+		let state = visit(emptyState(), 'Novel/Chapter 1.md', T0);
+		state = visit(state, 'Garden/Seed list.md', T0 + DAY);
+		state = setNextStep(state, 'Novel', 'fix the ending', T0);
+		const text = renderMirror(recentProjects(state, rules, 5), link);
+		expect(isPluginMirror(text)).toBe(true);
+		expect(parseMirror(text)).toEqual([
+			{ name: 'Garden', note: '[[Seed list]]', at: T0 + DAY, next: null },
+			{ name: 'Novel', note: '[[Chapter 1]]', at: T0, next: 'fix the ending' },
+		]);
+		const paths: Record<string, string> = { 'Seed list': 'Garden/Seed list.md', 'Chapter 1': 'Novel/Chapter 1.md' };
+		const back = stateFromMirror(
+			parseMirror(text).map((entry) => ({ path: paths[linkTarget(entry.note)!]!, at: entry.at!, next: entry.next })),
+			rules,
+		);
+		expect(back.visits.map((v) => [v.path, v.at])).toEqual([
+			['Garden/Seed list.md', T0 + DAY],
+			['Novel/Chapter 1.md', T0],
+		]);
+		expect(back.nextSteps).toEqual([{ project: 'Novel', text: 'fix the ending', at: T0 }]);
+	});
+
+	it('finds the note in every link style Obsidian writes', () => {
+		expect(linkTarget('[[Chapter 1]]')).toBe('Chapter 1');
+		expect(linkTarget('[[Novel/Chapter 1|Chapter 1]]')).toBe('Novel/Chapter 1');
+		expect(linkTarget('[[Chapter 1#Ending]]')).toBe('Chapter 1');
+		expect(linkTarget('[Chapter 1](Novel/Chapter%201.md)')).toBe('Novel/Chapter 1.md');
+		expect(linkTarget('[Chapter 1](<Novel/Chapter 1.md>)')).toBe('Novel/Chapter 1.md');
+		expect(linkTarget('Novel/Gone.md')).toBe('Novel/Gone.md');
+	});
+
+	it('reads a stamp back as the time it was written', () => {
+		expect(parseStamp(stamp(T0))).toBe(T0);
+		expect(parseStamp('yesterday')).toBeNull();
+	});
+
+	it("treats only its own first line, or an empty note, as the plugin's", () => {
+		expect(isPluginMirror('')).toBe(true);
+		expect(isPluginMirror(`\uFEFF${MIRROR_FIRST_LINE}\n`)).toBe(true);
+		expect(isPluginMirror('My own notes\n## Novel\n')).toBe(false);
 	});
 });

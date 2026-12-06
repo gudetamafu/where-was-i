@@ -1,6 +1,6 @@
 import { MarkdownView, Modal, fake } from './fake/obsidian';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FILES, resetWorld } from './acceptance.test';
+import { FILES, resetWorld } from './fake/fixtures';
 import { Harness, MIRROR, PARKED, VIEW, settle } from './fake/harness';
 
 beforeEach(resetWorld);
@@ -192,18 +192,17 @@ describe('the panel', () => {
 	});
 
 	it('opens once when the user turns the plugin on, and not when it reloads mid-session', async () => {
-		const enabled = await Harness.start(FILES, { userEnable: true });
-		expect(enabled.app.workspace.getLeavesOfType(VIEW)).toHaveLength(1);
+		const h = await Harness.start(FILES, { userEnable: true });
+		expect(h.app.workspace.getLeavesOfType(VIEW)).toHaveLength(1);
+		h.panelLeaf()!.detach();
+		await h.open('A/Alpha note.md');
 
-		resetWorld();
-		const reloaded = await Harness.start(FILES, { userEnable: true, tabs: ['A/Alpha note.md'] });
-		reloaded.plugin.unload();
-		const again = await Harness.start(reloaded.app.vault.snapshot(), {
-			data: reloaded.data(),
-			tabs: ['A/Alpha note.md'],
-			userEnable: false,
-		});
-		expect(again.app.workspace.getLeavesOfType(VIEW)).toHaveLength(1);
+		vi.setSystemTime(Date.now() + 60_000);
+		await h.reload();
+		expect(h.app.workspace.getLeavesOfType(VIEW)).toHaveLength(0);
+		// Mid-session there is no restored note, so opening the note at once still counts.
+		await h.open('A/Alpha note.md');
+		expect(h.plugin.store.state.visits[0]).toMatchObject({ path: 'A/Alpha note.md', at: Date.now() });
 	});
 
 	it('reuses an empty New tab instead of adding one', async () => {
@@ -307,6 +306,9 @@ describe('settings', () => {
 		const parked = h.file(PARKED);
 
 		await h.setSetting('folder', 'Meta/Where');
+		// The settings save comes a second later, before settings close: it writes nothing in the new folder.
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(h.file('Meta/Where/Where I was.md')).toBeNull();
 		expect(h.file(PARKED)).toBe(parked);
 		h.settingsTab().hide();
 		await settle();
@@ -314,7 +316,7 @@ describe('settings', () => {
 		expect(h.file(MIRROR)).toBeNull();
 		expect(h.file('Meta/Where/Parked.md')).toBe(parked);
 		expect(h.file('Meta/Where/Where I was.md')).toContain('## A');
-		expect(fake.notices.at(-1)).toBe('Moved Where I was.md and Parked.md to Meta/Where.');
+		expect(fake.notices.at(-1)).toBe('Moved Parked.md and Where I was.md to Meta/Where.');
 
 		await h.plugin.openPanel();
 		await settle();
@@ -377,7 +379,7 @@ describe('the command line', () => {
 		expect(json.projects[1]).toMatchObject({ project: 'A', note: 'A/Alpha note.md', nextStep: 'review the intro' });
 
 		expect(await cli.get('where-was-i:next')!.handler({ text: 'x', project: 'Nope' })).toBe(
-			'No recent project called Nope.',
+			'No recent project called Nope. Nothing was changed.',
 		);
 		expect(await cli.get('where-was-i:park')!.handler({ text: 'true' })).toMatch(/^Nothing to park/);
 	});
