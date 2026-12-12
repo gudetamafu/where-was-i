@@ -1,5 +1,9 @@
 # Where Was I
 
+A plugin for Obsidian, from [darklorebbs.com](https://www.darklorebbs.com). Its story is in the [loft](https://www.darklorebbs.com/loft/where-was-i).
+
+![A book open on the tavern's table under a lamp, a brass marker across the line where the reader stopped, a checklist and a pencil beside it](images/where-was-i.jpg)
+
 Open your vault and see where you left off and what's next. One click and you're back in, on the line you left. Nothing to set up.
 
 ```
@@ -78,7 +82,9 @@ No network calls, no telemetry, no AI. It reads note paths, opens notes, and wri
 
 ## Install
 
-Until it's in the community directory: download `main.js`, `manifest.json` and `styles.css` from the latest release into `<your vault>/.obsidian/plugins/where-was-i/`, then turn it on in **Settings → Community plugins**. Needs Obsidian 1.13 or later, on desktop or mobile.
+In Obsidian, open **Settings → Community plugins → Browse**, search for **Where Was I**, then **Install** and **Enable**. Needs Obsidian 1.13 or later, on desktop or mobile.
+
+By hand: download `main.js`, `manifest.json` and `styles.css` from the latest release into `<your vault>/.obsidian/plugins/where-was-i/`, then turn it on in **Settings → Community plugins**.
 
 ## Development
 
@@ -97,3 +103,16 @@ npm run check    # build, type-check the tests, lint, test
 ## License
 
 [MIT](LICENSE)
+
+## Also from the tavern
+
+- [Dark Lore](https://community.obsidian.md/themes/dark-lore), the same tavern as a theme for Obsidian.
+- [Dark Lore Tavern](https://github.com/gudetamafu/dark-lore-claude-code), the tavern painted behind your conversation in Claude Code, in the Claude desktop app.
+- [Review Adjudicator](https://github.com/gudetamafu/review-adjudicator), a method and a small script for ruling on an AI's review one finding at a time.
+
+How each was made is in the loft at [darklorebbs.com](https://www.darklorebbs.com/loft).
+
+## Coffee
+
+Where Was I is free. Coffee money, if you've a coin and the mood: [ko-fi.com/darklorebbs](https://ko-fi.com/darklorebbs).
+
